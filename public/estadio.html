@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Transmisión Exteriores / Estadio | PC Studio</title>
+  <!-- FontAwesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <!-- PeerJS -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background:#0a0e17; color:#f8fafc; display:flex; min-height:100vh; }
+    
+    /* Panel lateral de configuración */
+    .sidebar {
+      width: 360px;
+      background: #111827;
+      border-right: 1px solid rgba(255,255,255,0.08);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      z-index: 10;
+    }
+
+    h2 { font-size: 1.25rem; color: #00f2fe; margin-bottom: 4px; display:flex; align-items:center; gap:8px; }
+    .subtitle { font-size: 0.8rem; color: #94a3b8; margin-bottom: 12px; }
+
+    .form-group { display: flex; flex-direction: column; gap: 6px; }
+    label { font-size: 0.85rem; font-weight: 600; color: #cbd5e1; }
+    
+    select {
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #fff;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      outline: none;
+    }
+    select:focus { border-color: #00f2fe; }
+
+    .btn-connect {
+      margin-top: auto;
+      padding: 14px;
+      border-radius: 10px;
+      border: none;
+      font-size: 1rem;
+      font-weight: bold;
+      cursor: pointer;
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      transition: 0.2s ease;
+    }
+    .btn-connect.active {
+      background: linear-gradient(135deg, #ef4444, #b91c1c);
+      box-shadow: 0 0 15px rgba(239,68,68,0.4);
+    }
+
+    /* Área de vista previa */
+    .preview-area {
+      flex: 1;
+      background: #000;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #000;
+    }
+
+    .badge-status {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(255,255,255,0.15);
+      color: #fff;
+      padding: 8px 16px;
+      border-radius: 20px;
+      font-size: 0.85rem;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      backdrop-filter: blur(8px);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #64748b; }
+    .dot.live { background: #ef4444; box-shadow: 0 0 8px #ef4444; animation: blink 1.2s infinite; }
+    @keyframes blink { 0%, 100% { opacity:1; } 50% { opacity:0.3; } }
+  </style>
+</head>
+<body>
+
+  <!-- Panel de Control y Fuentes -->
+  <aside class="sidebar">
+    <div>
+      <h2><i class="fa-solid fa-tower-broadcast"></i> Estadio / Eventos</h2>
+      <p class="subtitle">Emisión WebRTC para OBS de Cabina</p>
+    </div>
+
+    <!-- Selección de Video (OBS Virtual Cam / Capturadora) -->
+    <div class="form-group">
+      <label><i class="fa-solid fa-video"></i> Fuente de Video / OBS Cam:</label>
+      <select id="videoSelect"></select>
+    </div>
+
+    <!-- Selección de Audio (Línea de entrada / Micrófono) -->
+    <div class="form-group">
+      <label><i class="fa-solid fa-microphone-lines"></i> Entrada de Audio / Línea:</label>
+      <select id="audioSelect"></select>
+    </div>
+
+    <!-- Calidad de Video -->
+    <div class="form-group">
+      <label><i class="fa-solid fa-sliders"></i> Calidad / Resolución:</label>
+      <select id="qualitySelect">
+        <option value="1080">1080p Full HD (60 / 30 fps)</option>
+        <option value="720" selected>720p HD (Recomendado)</option>
+      </select>
+    </div>
+
+    <!-- Botón Emitir -->
+    <button class="btn-connect" id="btnConnect">
+      <i class="fa-solid fa-play" id="btnIcon"></i>
+      <span id="btnText">Transmitir a Cabina</span>
+    </button>
+  </aside>
+
+  <!-- Monitor de Salida -->
+  <main class="preview-area">
+    <div class="badge-status">
+      <span class="dot" id="statusDot"></span>
+      <span id="statusText">Listo para conectar</span>
+    </div>
+    <video id="preview" autoplay playsinline muted></video>
+  </main>
+
+<script>
+  const videoSelect = document.getElementById('videoSelect');
+  const audioSelect = document.getElementById('audioSelect');
+  const qualitySelect = document.getElementById('qualitySelect');
+  const btnConnect = document.getElementById('btnConnect');
+  const btnIcon = document.getElementById('btnIcon');
+  const btnText = document.getElementById('btnText');
+  const statusDot = document.getElementById('statusDot');
+  const statusText = document.getElementById('statusText');
+  const preview = document.getElementById('preview');
+
+  let localStream = null;
+  let activeCall = null;
+  let isLive = false;
+  let isPeerConnected = false;
+
+  const peer = new Peer(undefined, {
+    host: window.location.hostname,
+    port: 443,
+    path: '/peerjs',
+    secure: true,
+    config: {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' }
+      ]
+    }
+  });
+
+  peer.on('open', (id) => {
+    isPeerConnected = true;
+    statusText.textContent = 'Servidor listo. Pulsa Transmitir';
+  });
+
+  peer.on('error', (err) => {
+    console.error('Peer error:', err);
+    statusText.textContent = 'Error: ' + err.type;
+  });
+
+  async function getDevices() {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const currentVid = videoSelect.value;
+    const currentAud = audioSelect.value;
+
+    videoSelect.innerHTML = '';
+    audioSelect.innerHTML = '';
+
+    devices.forEach(device => {
+      const option = document.createElement('option');
+      option.value = device.deviceId;
+
+      if (device.kind === 'videoinput') {
+        option.text = device.label || `Cámara / OBS ${videoSelect.length + 1}`;
+        videoSelect.appendChild(option);
+      } else if (device.kind === 'audioinput') {
+        option.text = device.label || `Línea de Audio ${audioSelect.length + 1}`;
+        audioSelect.appendChild(option);
+      }
+    });
+
+    if (currentVid) videoSelect.value = currentVid;
+    if (currentAud) audioSelect.value = currentAud;
+  }
+
+  async function startMedia() {
+    if (localStream) {
+      localStream.getTracks().forEach(t => t.stop());
+    }
+
+    const is1080 = qualitySelect.value === "1080";
+    const constraints = {
+      video: {
+        deviceId: videoSelect.value ? { exact: videoSelect.value } : undefined,
+        width: { ideal: is1080 ? 1920 : 1280 },
+        height: { ideal: is1080 ? 1080 : 720 },
+        frameRate: { ideal: 30 }
+      },
+      audio: {
+        deviceId: audioSelect.value ? { exact: audioSelect.value } : undefined,
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false
+      }
+    };
+
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia(constraints);
+      preview.srcObject = localStream;
+      await getDevices();
+    } catch (err) {
+      localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      preview.srcObject = localStream;
+      await getDevices();
+    }
+  }
+
+  navigator.mediaDevices.getUserMedia({ video: true, audio: true })
+    .then(s => {
+      s.getTracks().forEach(t => t.stop());
+      return startMedia();
+    }).catch(e => console.error(e));
+
+  videoSelect.onchange = () => startMedia().then(() => { if (isLive) startCall(); });
+  audioSelect.onchange = () => startMedia().then(() => { if (isLive) startCall(); });
+  qualitySelect.onchange = () => startMedia().then(() => { if (isLive) startCall(); });
+
+  function startCall() {
+    if (!isPeerConnected) {
+      statusText.textContent = 'Conectando al servidor PeerJS...';
+      return;
+    }
+    if (!localStream) {
+      statusText.textContent = 'Cámara/Audio no listos';
+      return;
+    }
+
+    if (activeCall) activeCall.close();
+
+    statusText.textContent = 'Llamando a cabina...';
+    activeCall = peer.call('cabina-estudio-obs', localStream);
+
+    if (activeCall) {
+      activeCall.on('peerConnection', (pc) => {
+        pc.addEventListener('iceconnectionstatechange', () => {
+          if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+            isLive = true;
+            statusDot.classList.add('live');
+            statusText.textContent = 'EN EL AIRE (Conectado)';
+            btnConnect.classList.add('active');
+            btnIcon.className = 'fa-solid fa-stop';
+            btnText.textContent = 'Detener Transmisión';
+          }
+        });
+
+        const senders = pc.getSenders();
+        senders.forEach(sender => {
+          if (sender.track && sender.track.kind === 'video') {
+            const params = sender.getParameters();
+            if (!params.encodings) params.encodings = [{}];
+            params.encodings[0].maxBitrate = 4000000;
+            sender.setParameters(params).catch(() => {});
+          }
+        });
+      });
+
+      activeCall.on('close', () => resetLive());
+      activeCall.on('error', (err) => {
+        console.error('Call error:', err);
+        resetLive();
+      });
+    }
+  }
+
+  btnConnect.onclick = () => {
+    if (!isLive) {
+      startCall();
+    } else {
+      if (activeCall) activeCall.close();
+      resetLive();
+    }
+  };
+
+  function resetLive() {
+    isLive = false;
+    statusDot.classList.remove('live');
+    statusText.textContent = 'Transmisión finalizada';
+    btnConnect.classList.remove('active');
+    btnIcon.className = 'fa-solid fa-play';
+    btnText.textContent = 'Transmitir a Cabina';
+  }
+</script>
+</body>
+</html>

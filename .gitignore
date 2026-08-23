@@ -1,0 +1,5 @@
+caddy_data/
+caddy_config/
+public/users.json
+public/peaks.json
+*.tar.gz

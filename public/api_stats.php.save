@@ -1,0 +1,19 @@
+// Cálculo de CPU instantáneo real desde /proc/stat
+function getCpuUsageInstant() {
+    $stat1 = file('/proc/stat');
+    $info1 = explode(" ", preg_replace("/!cpu +!", "", $stat1[0]));
+    usleep(100000); // 100ms sample
+    $stat2 = file('/proc/stat');
+    $info2 = explode(" ", preg_replace("/!cpu +!", "", $stat2[0]));
+
+    $dif = [];
+    $dif['user'] = $info2[1] - $info1[1];
+    $dif['nice'] = $info2[2] - $info1[2];
+    $dif['sys'] = $info2[3] - $info1[3];
+    $dif['idle'] = $info2[4] - $info1[4];
+    $total = array_sum($dif);
+    $cpu = $total > 0 ? (($total - $dif['idle']) / $total) * 100 : 0;
+    return round($cpu, 1);
+}
+
+$cpu_usage = getCpuUsageInstant();

@@ -1,0 +1,38 @@
+services:
+  caddy:
+    image: caddy:latest
+    container_name: caddy-proxy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - ./public:/srv/public
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - php
+      - mediamtx
+
+  php:
+    image: php:8.2-fpm-alpine
+    container_name: php-fpm
+    restart: unless-stopped
+    volumes:
+      - ./public:/srv/public
+
+  mediamtx:
+    image: bluenviron/mediamtx:latest
+    container_name: mediamtx
+    restart: unless-stopped
+    ports:
+      - "8890:8890/udp"   # SRT
+      - "1935:1935"       # RTMP
+      - "9997:9997"       # API interna
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml
+
+volumes:
+  caddy_data:
+  caddy_config:

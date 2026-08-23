@@ -1,0 +1,28 @@
+# Configuración API
+api: yes
+apiAddress: :9997
+
+# Autenticación interna abierta para Docker
+authMethod: internal
+authInternalUsers:
+  - user: any
+    pass: ""
+    permissions:
+      - action: api
+      - action: read
+      - action: publish
+
+# Protocolos
+srt: yes
+srtAddress: :8890
+
+rtmp: yes
+rtmpAddress: :1935
+
+hls: yes
+hlsAddress: :8888
+hlsAlwaysRemux: yes
+hlsVariant: lowLatency
+
+paths:
+  all_others:

@@ -1,0 +1,17 @@
+reportero.radioscr.com {
+    root * /srv/public
+
+    # Proxy para flujos HLS (.m3u8 / .ts)
+    @hlsPath {
+        path_regexp hls_path ^/(.+)/(index\.m3u8|.+\.(m3u8|ts|mp4))$
+    }
+    handle @hlsPath {
+        reverse_proxy mediamtx:8888
+    }
+
+    # Procesamiento estándar de PHP (incluye enrutamiento automático a index.php)
+    php_fastcgi php:9000
+
+    # Servidor de archivos para CSS/JS/imágenes
+    file_server
+}
